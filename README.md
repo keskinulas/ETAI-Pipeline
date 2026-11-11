@@ -321,3 +321,54 @@ The Adult acceptance tests check the diagnosed missing counts (379 workclass,
 capital gains of 99999, and verify complete feature coverage. Inference is also
 checked with repeated rows, missing values and an unseen category, without
 changing fitted imputation statistics.
+
+### Results
+
+Development-set fold means ± sample standard deviations; all runs use the same
+five stratified outer folds, seed 42, target encoding and robust scaling. Tuned
+rows use nested CV (five inner folds, 30 trials per search), not the best inner
+trial score. The 1,200 held-out Adult rows remain unevaluated.
+
+| Run | Evaluation | ROC-AUC | Accuracy | F1 (class 1, threshold 0.5) | Final features |
+|---|---|---|---|---|---|
+| Untuned XGBoost, selection on | CV | 0.9128 ± 0.0170 | 0.8635 ± 0.0116 | 0.6847 ± 0.0314 | 8/37 |
+| **Tuned XGBoost, selection on (delivered)** | Nested CV | 0.9085 ± 0.0146 | 0.8581 ± 0.0094 | 0.6692 ± 0.0333 | 8/37 |
+| Tuned XGBoost, selection off | Nested CV | 0.9073 ± 0.0150 | 0.8606 ± 0.0143 | 0.6671 ± 0.0391 | 37/37 |
+| Required | Same run | ≥ 0.90 | ≥ 0.855 | ≥ 0.66 | — |
+
+The delivered tuned run reaches all three targets together. Its run ID is
+`20261111_115345_388204`; its final search chose `min_votes=1`. The no-model
+ROC-AUC floor is 0.500; always predicting income ≤ 50K gives development
+accuracy 0.7606 and positive-class F1 0.
+
+The final selected features are **age, education_num, capital_gain, capital_loss,
+hours_per_week, marital_status, occupation and relationship** (8 of 37
+transformed inputs). **None of v01–v25 were kept**, although all entered selection.
+This is the final development-fit selection, not a claim that every outer fold
+kept the same subset. The scoreboard records the final feature names and best
+hyperparameters for each run.
+
+The corrected paired ROC-AUC test (selection on minus off; variance correction
+`1/5 + 1/4`, four degrees of freedom) gives mean difference
+**+0.001149**, **t = 0.827**, **p = 0.455**; selection wins
+3/5 folds. This does not establish a performance difference or equivalence.
+I keep selection enabled because it meets all targets with fewer inputs.
+
+The hardest hidden assumption to find was that placeholder cleaning silently
+ignored categorical columns absent from the category-map config. Correct Adult
+cleaning, complete feature lists and the existing XGBoost recipe were enough
+for the untuned baseline to reach all three targets. Nested tuning also passed,
+but did not improve the baseline mean, so I do not claim tuning made the model
+better. Selection retained eight documented inputs and no anonymised columns,
+which simplifies explanations without establishing that those columns are
+unhelpful in every future dataset.
+
+Validation: `python -m unittest discover -s tests` passes **11 tests**. A
+before/after check on the unchanged COMPAS configuration reproduced every fold
+metric (numerical tolerance 1e-14) and **exactly identical OOF probabilities**.
+The exported predictions were checked against `adult_new.csv`: exactly 2,000
+rows in original ID order, finite probabilities in [0, 1], and binary labels
+matching the 0.5 threshold.
+
+Artifacts: `results/adult/runs.csv`, `results/adult/comparison/scoreboard.csv`,
+`results/adult/comparison/comparison.json`, and `results/adult/predictions.csv`.

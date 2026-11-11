@@ -1,0 +1,10 @@
+{
+  "mean_diff": 0.001149106708387193,
+  "wins": "3/5",
+  "t": 0.827071131772896,
+  "p_value": 0.4546811418951282,
+  "run_with_selection": "20261111_115345_388204",
+  "run_without_selection": "20261111_115955_422869",
+  "metric": "roc_auc",
+  "difference": "with - without selection"
+}

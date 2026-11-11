@@ -76,6 +76,37 @@ Final tuning chose `min_votes=1` and kept only **age and priors_count**, reducin
 The smaller model has a slightly lower mean score, but I would provisionally keep selection on for simpler explanations while acknowledging that these five folds cannot rule out a small performance loss.
 Both tuned runs are recorded in `results/runs.csv` and `results/week8/scoreboard.csv`, the test is saved in `results/week8/comparison.json`, and the 1,443-row test set remains unevaluated.
 
+Week 9:
+
+### Beyond COMPAS
+
+This week, I followed **Option A** and adapted the pipeline to predict Adult income (`income_over_50k`). I added `config_adult.yaml` and a config argument to the entry point: `python main.py config_adult.yaml` runs Adult, while `python main.py` still runs COMPAS. Adult reports and its scoreboard are saved separately in `results/adult/`. I first checked the pipeline with tuning off, then enabled it for the final comparison.
+
+| What broke | Why | How I fixed it |
+|---|---|---|
+| Choosing a second dataset | The entry point always loaded `config.yaml` | Added an optional config argument, keeping the original default. |
+| Cleaning Adult categories | Placeholder cleaning only visited columns in `canonical_categories` | Added Adult category entries to the config so `?` becomes missing. |
+| Reusing COMPAS settings | Its age limit and feature lists did not fit Adult | Added Adult validity rules, all `v01`–`v25` features and missingness flags for `workclass` and `occupation`. |
+| Fairness reporting | It always expected COMPAS's `score_text` | Kept group FPR reporting and made the COMPAS comparison conditional on that column being present. |
+| Predicting unlabelled data | The pipeline stopped after refitting | Added configurable prediction export using the same cleaning and fitted pipeline, without dropping or deduplicating rows. |
+
+I audit fairness by **sex** and exclude both sex and race from the model, although this does not remove proxy information or establish fairness. I also exclude `id` and `fnlwgt`, and keep `education_num` instead of the redundant `education` column. Cleaning produces the expected missing counts of **379, 381 and 86** for `workclass`, `occupation` and `native_country`, while retaining the 74 people aged 17 and all 29 capital gains of 99999.
+
+*Development-set scores on the same five stratified folds; mean ± sample std; tuning: 30 Optuna trials, five inner folds; target encoding, robust scaling and seed 42. F1 is for class 1 at threshold 0.5.*
+
+| XGBoost recipe | Evaluation | ROC-AUC | Accuracy | F1 | Final features |
+|---|---|---|---|---|---|
+| Untuned, with selection | CV | 0.9128 ± 0.0170 | 0.8635 ± 0.0116 | 0.6847 ± 0.0314 | 8/37 |
+| Tuned, with selection | Nested CV | **0.9085 ± 0.0146** | **0.8581 ± 0.0094** | **0.6692 ± 0.0333** | 8/37 |
+| Tuned, without selection | Nested CV | 0.9073 ± 0.0150 | 0.8606 ± 0.0143 | 0.6671 ± 0.0391 | 37/37 |
+| Required | Same run | ≥ 0.90 | ≥ 0.855 | ≥ 0.66 | — |
+
+The tuned model with selection reaches all three targets in the same run. Final tuning chose `min_votes=1` and kept **age, education_num, capital_gain, capital_loss, hours_per_week, marital_status, occupation and relationship**; none of the `v` columns were kept. The corrected paired test gave a mean ROC-AUC difference of **+0.001149** (with minus without selection), **t = 0.827, p = 0.455**, with selection scoring higher in three of five folds; this does not establish a difference or prove equivalence. The dummy ROC-AUC floor is 0.500; always predicting income ≤ 50K gives 0.7606 accuracy and 0 positive-class F1.
+
+The hardest assumption to find was that placeholder cleaning silently skipped categorical columns missing from the config's category map. Correct cleaning, complete feature lists and the existing XGBoost recipe were enough for the untuned baseline to reach all three targets. Tuning also passed, but did not improve the baseline mean, so I do not think it made this recipe better. I would provisionally keep the tuned model with selection because it meets the targets with eight inputs and simpler explanations, while recognising that five folds do not establish equal performance.
+
+Run `python compare_feature_selection.py config_adult.yaml` to reproduce the tuned comparison. The runs are recorded in `results/adult/runs.csv` and `results/adult/comparison/scoreboard.csv`, with the corrected test in `results/adult/comparison/comparison.json`. After refitting on all 4,800 development rows, the selected model produced `results/adult/predictions.csv`: **2,000 rows** in the original ID order, containing `id`, probability and a 0/1 prediction. The 1,200-row test set remains unevaluated; all 11 regression tests passed, and COMPAS's OOF probabilities stayed exactly the same.
+
 This is the **starting point** for your semester project: a small but *complete* predictive pipeline -- every piece a real project needs (entry point, config, data loading, preprocessing, model, evaluation), just kept as simple as possible for now.
 
 The task: predict two-year recidivism using ProPublica's COMPAS
@@ -269,106 +300,3 @@ paired differences is multiplied by `1/k + n_validation/n_training`, with
 sets ([original paper](https://papers.nips.cc/paper/1661-inference-for-the-generalization-error.pdf)).
 A p-value above 0.05 does not establish equal performance; five folds give limited
 evidence about small differences.
-
-## Beyond COMPAS
-
-Week 9 follows **Option A: Adult income**, predicting `income_over_50k`.
-The original COMPAS configuration is unchanged: `python main.py` still defaults to
-`config.yaml`. Adult has its own configuration, reports and scoreboard under
-`results/adult/`; the locked test sets are not evaluated or used for selection.
-
-With the virtual environment active, run:
-
-```bash
-python main.py config_adult.yaml
-python compare_feature_selection.py config_adult.yaml
-python -m unittest discover -s tests
-```
-
-The first command runs the Adult recipe, including nested tuning and a final
-refit on the 4,800 development rows, then exports predictions for all 2,000 new
-people. The second compares tuned XGBoost with and without feature selection on
-the same five outer/five inner stratified folds, seed 42 and 30 Optuna trials per
-search. It saves the paired ROC-AUC comparison in
-`results/adult/comparison/comparison.json`. Predictions in
-`results/adult/predictions.csv` come from the recipe with selection; the
-comparator does not overwrite them. The CSV preserves input order and IDs and
-contains `id`, `probability` (income above 50K) and `prediction` (threshold 0.5).
-To debug quickly, temporarily set `tuning.enabled: false` in the Adult config;
-restore it to `true` for final runs.
-
-### What broke, why, and how it was fixed
-
-| Assumption / problem | Why it failed on Adult | Fix |
-|---|---|---|
-| The entry point always loaded `config.yaml` | A second dataset could not select its own recipe | Added an optional config path argument, preserving the original default. |
-| Listing `?` as a placeholder was enough | Category cleaning only visits columns in `canonical_categories` | Added Adult category entries with empty maps in the config: placeholders are cleaned without renaming valid categories. No Adult column names were added to cleaning code. |
-| Every fairness report had a COMPAS score | Adult has no `score_text` column | Always report the model's group FPR; compare with COMPAS only when its score column exists. Adult uses target-neutral class descriptions. |
-| COMPAS cleaning and features could be reused unchanged | Its age minimum would reject valid 17-year-olds; its feature lists would omit Adult's inputs | Added Adult validity bounds, all 25 anonymised features and workclass/occupation missingness flags. Kept 99999 as a valid capital gain. |
-| A completed training run also supplied new-data predictions | The entry point stopped after development refitting | Added configurable label-free inference using the fitted pipeline, with the same cleaning and feature split, no deduplication and one exported prediction per input row. |
-| A scoreboard only needed the selection metric | The assignment requires three targets in the same run | Saved all metric means/stds and final kept features alongside the selection-metric fold scores. |
-
-I audit false-positive rates by **sex**, excluding sex from model inputs. I also
-exclude **race**, rather than use the other sensitive attribute as a predictor;
-this does not eliminate proxy information or establish fairness. `id` and the
-census sampling weight `fnlwgt` are excluded. `education_num` represents education
-in order, so the redundant `education` text is removed. All `v01`–`v25` columns
-enter preprocessing and selection; none are removed by hand. Median/mode
-imputation, target encoding, scaling and selection are learned within each fold.
-
-The Adult acceptance tests check the diagnosed missing counts (379 workclass,
-381 occupation, 86 native_country), retain all 74 people aged 17 and all 29
-capital gains of 99999, and verify complete feature coverage. Inference is also
-checked with repeated rows, missing values and an unseen category, without
-changing fitted imputation statistics.
-
-### Results
-
-Development-set fold means ± sample standard deviations; all runs use the same
-five stratified outer folds, seed 42, target encoding and robust scaling. Tuned
-rows use nested CV (five inner folds, 30 trials per search), not the best inner
-trial score. The 1,200 held-out Adult rows remain unevaluated.
-
-| Run | Evaluation | ROC-AUC | Accuracy | F1 (class 1, threshold 0.5) | Final features |
-|---|---|---|---|---|---|
-| Untuned XGBoost, selection on | CV | 0.9128 ± 0.0170 | 0.8635 ± 0.0116 | 0.6847 ± 0.0314 | 8/37 |
-| **Tuned XGBoost, selection on (delivered)** | Nested CV | 0.9085 ± 0.0146 | 0.8581 ± 0.0094 | 0.6692 ± 0.0333 | 8/37 |
-| Tuned XGBoost, selection off | Nested CV | 0.9073 ± 0.0150 | 0.8606 ± 0.0143 | 0.6671 ± 0.0391 | 37/37 |
-| Required | Same run | ≥ 0.90 | ≥ 0.855 | ≥ 0.66 | — |
-
-The delivered tuned run reaches all three targets together. Its run ID is
-`20261111_115345_388204`; its final search chose `min_votes=1`. The no-model
-ROC-AUC floor is 0.500; always predicting income ≤ 50K gives development
-accuracy 0.7606 and positive-class F1 0.
-
-The final selected features are **age, education_num, capital_gain, capital_loss,
-hours_per_week, marital_status, occupation and relationship** (8 of 37
-transformed inputs). **None of v01–v25 were kept**, although all entered selection.
-This is the final development-fit selection, not a claim that every outer fold
-kept the same subset. The scoreboard records the final feature names and best
-hyperparameters for each run.
-
-The corrected paired ROC-AUC test (selection on minus off; variance correction
-`1/5 + 1/4`, four degrees of freedom) gives mean difference
-**+0.001149**, **t = 0.827**, **p = 0.455**; selection wins
-3/5 folds. This does not establish a performance difference or equivalence.
-I keep selection enabled because it meets all targets with fewer inputs.
-
-The hardest hidden assumption to find was that placeholder cleaning silently
-ignored categorical columns absent from the category-map config. Correct Adult
-cleaning, complete feature lists and the existing XGBoost recipe were enough
-for the untuned baseline to reach all three targets. Nested tuning also passed,
-but did not improve the baseline mean, so I do not claim tuning made the model
-better. Selection retained eight documented inputs and no anonymised columns,
-which simplifies explanations without establishing that those columns are
-unhelpful in every future dataset.
-
-Validation: `python -m unittest discover -s tests` passes **11 tests**. A
-before/after check on the unchanged COMPAS configuration reproduced every fold
-metric (numerical tolerance 1e-14) and **exactly identical OOF probabilities**.
-The exported predictions were checked against `adult_new.csv`: exactly 2,000
-rows in original ID order, finite probabilities in [0, 1], and binary labels
-matching the 0.5 threshold.
-
-Artifacts: `results/adult/runs.csv`, `results/adult/comparison/scoreboard.csv`,
-`results/adult/comparison/comparison.json`, and `results/adult/predictions.csv`.

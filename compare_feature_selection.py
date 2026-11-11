@@ -1,6 +1,7 @@
 """Run the Week 8 tuned XGBoost comparison: python compare_feature_selection.py."""
 import copy
 import json
+import argparse
 from contextlib import redirect_stdout
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -12,16 +13,24 @@ from src.evaluate import corrected_paired_test
 
 
 def main():
-    config = load_config()
+    parser = argparse.ArgumentParser(description="Compare tuned XGBoost with/without selection")
+    parser.add_argument("config", nargs="?", default="config.yaml")
+    args = parser.parse_args()
+    config = load_config(args.config)
     if config["model"]["type"] != "xgboost":
         raise ValueError("This comparison requires model.type: xgboost")
     config["tuning"]["enabled"] = True
-    output = Path(config.get("output", {}).get("results_dir", "results")) / "week8"
+    output = Path(config.get("output", {}).get("results_dir", "results")) / (
+        "week8" if args.config == "config.yaml" else "comparison"
+    )
     output.mkdir(parents=True, exist_ok=True)
     rows = []
     for enabled in (True, False):
         candidate = copy.deepcopy(config)
         candidate["feature_selection"]["enabled"] = enabled
+        # Export from the selection recipe configured for delivery, not its comparator.
+        if not enabled and "prediction" in candidate:
+            candidate["prediction"]["enabled"] = False
         label = "with_selection" if enabled else "without_selection"
         print(f"Starting {label}: {config['tuning']['n_trials']} trials, nested CV", flush=True)
         with TemporaryDirectory(prefix="pipeline_cache_") as cache:

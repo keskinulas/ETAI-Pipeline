@@ -13,3 +13,11 @@ results/week7/*
 results/week8/*
 !results/week8/scoreboard.csv
 !results/week8/comparison.json
+!results/adult/
+results/adult/*
+!results/adult/runs.csv
+!results/adult/predictions.csv
+!results/adult/comparison/
+results/adult/comparison/*
+!results/adult/comparison/scoreboard.csv
+!results/adult/comparison/comparison.json

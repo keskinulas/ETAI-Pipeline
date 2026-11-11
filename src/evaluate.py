@@ -106,15 +106,19 @@ def fairness_report(y_true, oof_proba, extras: pd.DataFrame, sensitive_attr: str
     df[sensitive_attr] = df[sensitive_attr].astype(object).fillna("unknown")
     df["y_true"] = pd.Series(y_true).values
     df["y_pred_model"] = (oof_proba >= threshold).astype(int)
-    df["y_pred_compas"] = (df["score_text"] != "Low").astype(float)
-    df.loc[df["score_text"].isna(), "y_pred_compas"] = np.nan
+    comparisons = [("Our model", "y_pred_model")]
+    if "score_text" in df:
+        df["y_pred_compas"] = (df["score_text"] != "Low").astype(float)
+        df.loc[df["score_text"].isna(), "y_pred_compas"] = np.nan
+        comparisons.append(("COMPAS's own score", "y_pred_compas"))
 
     lines = [
         f"False positive rate by {sensitive_attr} (development set, out-of-fold)",
-        "(share of people who did NOT reoffend, but were predicted to)",
+        ("(share of people who did NOT reoffend, but were predicted to)" if "score_text" in df
+         else "(share of true class 0 predicted as class 1)"),
         "",
     ]
-    for label, col in [("Our model", "y_pred_model"), ("COMPAS's own score", "y_pred_compas")]:
+    for label, col in comparisons:
         lines.append(f"  {label}:")
         for group, g in df.groupby(sensitive_attr):
             negatives = g.loc[g["y_true"] == 0].dropna(subset=[col])

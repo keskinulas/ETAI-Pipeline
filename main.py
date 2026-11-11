@@ -11,6 +11,7 @@ This orchestrates the full (deliberately simple) pipeline:
     -> out-of-fold evaluation -> final development refit -> save results
 """
 from datetime import datetime
+import argparse
 from tempfile import TemporaryDirectory
 
 import yaml
@@ -27,6 +28,7 @@ from src.evaluate import (
     build_scorers, cross_validate_pipeline, cv_report, oof_classification_report, fairness_report,
 )
 from src.results import save_run, save_scores
+from src.predict import predict_new_data
 
 
 def load_config(path: str = "config.yaml") -> dict:
@@ -35,7 +37,10 @@ def load_config(path: str = "config.yaml") -> dict:
 
 
 def main():
-    config = load_config()
+    parser = argparse.ArgumentParser(description="Run a configured predictive pipeline")
+    parser.add_argument("config", nargs="?", default="config.yaml")
+    args = parser.parse_args()
+    config = load_config(args.config)
     with TemporaryDirectory(prefix="pipeline_cache_") as cache_dir:
         run_pipeline(config, cache_dir)
 
@@ -128,6 +133,7 @@ def run_pipeline(config, cache_dir):
     # The locked test set is neither scored nor used for model selection here.
     pipe.fit(X_dev, y_dev)
     selection_setting = "disabled"
+    kept = pipe["prep"].get_feature_names_out()
     if "select" in pipe.named_steps:
         selector = pipe["select"]
         kept = pipe["prep"].get_feature_names_out()[selector.get_support()]
@@ -142,6 +148,12 @@ def run_pipeline(config, cache_dir):
     print(final_summary)
     report += "\n" + final_summary + "\n"
 
+    if config.get("prediction", {}).get("enabled", False):
+        predictions = predict_new_data(pipe, config)
+        prediction_text = f"Saved {len(predictions)} predictions to {config['prediction']['output_path']}"
+        print(prediction_text)
+        report += "\n" + prediction_text + "\n"
+
     results_dir = config.get("output", {}).get("results_dir", "results")
     row = {
         "run": run, "data": config["data"]["path"], "model": model_type,
@@ -152,6 +164,9 @@ def run_pipeline(config, cache_dir):
         "metric": selection_metric, "mean": final_scores["validation"].mean(),
         "std": final_scores["validation"].std(ddof=1), "untuned": untuned, "floor": floor,
         **{f"fold_{i}": score for i, score in enumerate(final_scores["validation"], start=1)},
+        **{f"{metric}_mean": final_scores[metric].mean() for metric in metrics},
+        **{f"{metric}_std": final_scores[metric].std(ddof=1) for metric in metrics},
+        "features_kept": ", ".join(kept),
     }
     runs = save_scores(config.get("output", {}).get("scoreboard", "results/runs.csv"), row)
     same = runs[(runs["data"] == row["data"]) & (runs["metric"] == selection_metric)]

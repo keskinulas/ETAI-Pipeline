@@ -20,7 +20,7 @@ def predict_new_data(pipeline, config):
     )
     classes = np.asarray(pipeline.classes_)
     positive = np.flatnonzero(classes == 1)
-    if len(classes) != 2 or len(positive) != 1:
+    if set(classes.tolist()) != {0, 1}:
         raise ValueError("Prediction export requires binary labels 0 and 1")
     probabilities = pipeline.predict_proba(X)[:, positive[0]]
     result = pd.DataFrame({

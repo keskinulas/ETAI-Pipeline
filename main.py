@@ -2,7 +2,7 @@
 Entry point for the baseline predictive pipeline.
 
 Run with:
-    python main.py
+    python main.py [config.yaml]
 
 This orchestrates the full (deliberately simple) pipeline:
     load config -> load data -> clean -> deduplicate -> dev/test split

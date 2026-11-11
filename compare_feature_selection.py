@@ -1,4 +1,4 @@
-"""Run the Week 8 tuned XGBoost comparison: python compare_feature_selection.py."""
+"""Compare tuned XGBoost recipes: python compare_feature_selection.py [config.yaml]."""
 import copy
 import json
 import argparse

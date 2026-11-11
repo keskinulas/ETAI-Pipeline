@@ -118,6 +118,7 @@ This table is updated after each practical class, so you can always see what cha
 | 6 | Ensembles | Added oblique random forest and AdaBoost; ensemble tuning and nested CV comparison across five models. |
 | 7 | Boosting and evaluation metrics | Added gradient boosting, HistGradientBoosting and Naive Bayes; eight metrics, ROC-AUC selection, out-of-fold probabilities and confusion matrix, plus a persistent scoreboard with a dummy floor and nested tuning results. |
 | 8 | XGBoost and feature selection | Added XGBoost and VoteSelector inside the Pipeline; joint nested tuning of model parameters and vote threshold, temporary caching, kept-feature reporting, and a corrected paired comparison of tuned XGBoost with/without selection. |
+| 9 | Beyond COMPAS — Adult income (Option A) | Separate dataset configuration and outputs, optional COMPAS fairness comparison, row-preserving prediction export, and tuned feature-selection comparison on Adult. |
 
 ## Environment setup
 
@@ -268,3 +269,55 @@ paired differences is multiplied by `1/k + n_validation/n_training`, with
 sets ([original paper](https://papers.nips.cc/paper/1661-inference-for-the-generalization-error.pdf)).
 A p-value above 0.05 does not establish equal performance; five folds give limited
 evidence about small differences.
+
+## Beyond COMPAS
+
+Week 9 follows **Option A: Adult income**, predicting `income_over_50k`.
+The original COMPAS configuration is unchanged: `python main.py` still defaults to
+`config.yaml`. Adult has its own configuration, reports and scoreboard under
+`results/adult/`; the locked test sets are not evaluated or used for selection.
+
+With the virtual environment active, run:
+
+```bash
+python main.py config_adult.yaml
+python compare_feature_selection.py config_adult.yaml
+python -m unittest discover -s tests
+```
+
+The first command runs the Adult recipe, including nested tuning and a final
+refit on the 4,800 development rows, then exports predictions for all 2,000 new
+people. The second compares tuned XGBoost with and without feature selection on
+the same five outer/five inner stratified folds, seed 42 and 30 Optuna trials per
+search. It saves the paired ROC-AUC comparison in
+`results/adult/comparison/comparison.json`. Predictions in
+`results/adult/predictions.csv` come from the recipe with selection; the
+comparator does not overwrite them. The CSV preserves input order and IDs and
+contains `id`, `probability` (income above 50K) and `prediction` (threshold 0.5).
+To debug quickly, temporarily set `tuning.enabled: false` in the Adult config;
+restore it to `true` for final runs.
+
+### What broke, why, and how it was fixed
+
+| Assumption / problem | Why it failed on Adult | Fix |
+|---|---|---|
+| The entry point always loaded `config.yaml` | A second dataset could not select its own recipe | Added an optional config path argument, preserving the original default. |
+| Listing `?` as a placeholder was enough | Category cleaning only visits columns in `canonical_categories` | Added Adult category entries with empty maps in the config: placeholders are cleaned without renaming valid categories. No Adult column names were added to cleaning code. |
+| Every fairness report had a COMPAS score | Adult has no `score_text` column | Always report the model's group FPR; compare with COMPAS only when its score column exists. Adult uses target-neutral class descriptions. |
+| COMPAS cleaning and features could be reused unchanged | Its age minimum would reject valid 17-year-olds; its feature lists would omit Adult's inputs | Added Adult validity bounds, all 25 anonymised features and workclass/occupation missingness flags. Kept 99999 as a valid capital gain. |
+| A completed training run also supplied new-data predictions | The entry point stopped after development refitting | Added configurable label-free inference using the fitted pipeline, with the same cleaning and feature split, no deduplication and one exported prediction per input row. |
+| A scoreboard only needed the selection metric | The assignment requires three targets in the same run | Saved all metric means/stds and final kept features alongside the selection-metric fold scores. |
+
+I audit false-positive rates by **sex**, excluding sex from model inputs. I also
+exclude **race**, rather than use the other sensitive attribute as a predictor;
+this does not eliminate proxy information or establish fairness. `id` and the
+census sampling weight `fnlwgt` are excluded. `education_num` represents education
+in order, so the redundant `education` text is removed. All `v01`–`v25` columns
+enter preprocessing and selection; none are removed by hand. Median/mode
+imputation, target encoding, scaling and selection are learned within each fold.
+
+The Adult acceptance tests check the diagnosed missing counts (379 workclass,
+381 occupation, 86 native_country), retain all 74 people aged 17 and all 29
+capital gains of 99999, and verify complete feature coverage. Inference is also
+checked with repeated rows, missing values and an unseen category, without
+changing fitted imputation statistics.

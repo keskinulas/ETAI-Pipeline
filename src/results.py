@@ -32,6 +32,7 @@ def save_run(results_dir: str, run: str, config: dict, report_text: str) -> str:
     header = (
         f"Run: {run}\n"
         f"Feature selection: {config.get('feature_selection', {'enabled': False})}\n"
+        f"Numeric imputer: {config['preprocessing'].get('imputation', {}).get('numeric_strategy', 'median')}\n"
         "Configuration:\n"
         f"{yaml.safe_dump(config, sort_keys=False)}\n"
         f"Locked test size: {config['test_set']['size']}  "

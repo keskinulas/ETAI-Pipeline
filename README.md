@@ -107,6 +107,34 @@ The hardest assumption to find was that placeholder cleaning silently skipped ca
 
 Run `python compare_feature_selection.py config_adult.yaml` to reproduce the tuned comparison. The runs are recorded in `results/adult/runs.csv` and `results/adult/comparison/scoreboard.csv`, with the corrected test in `results/adult/comparison/comparison.json`. After refitting on all 4,800 development rows, the selected model produced `results/adult/predictions.csv`: **2,000 rows** in the original ID order, containing `id`, probability and a 0/1 prediction. The 1,200-row test set remains unevaluated; all 11 regression tests passed, and COMPAS's OOF probabilities stayed exactly the same.
 
+Week 10:
+
+### Missing values
+
+This week, I added configurable numeric imputers and moved scaling before imputation, so KNN compares features on a common scale. The imputers learn only from feature values inside each training fold; categorical mode imputation and the missingness flags stay in the pipeline.
+
+*ROC-AUC on the same five stratified development folds; mean ± sample std; XGBoost with 300 trees, learning rate 0.05 and depth 4; feature selection with `min_votes=2`; target encoding, robust scaling and seed 42; tuning off. KNN uses 5 neighbours; iterative and random-forest imputation use at most 10 iterations, with 50 trees per column for the forest.*
+
+| Numeric imputer | CV ROC-AUC | Corrected p vs median |
+|---|---|---|
+| Median | 0.7207 ± 0.0127 | — |
+| KNN | 0.7199 ± 0.0144 | 0.784 |
+| Iterative (one completed dataset) | 0.7206 ± 0.0137 | 0.934 |
+| Random forest | 0.7212 ± 0.0133 | 0.677 |
+
+Random-forest imputation had the highest mean, but its **0.000426** lead over median gave **t = 0.448, p = 0.677** in the corrected paired test (forest minus median), which does not establish an improvement. I would keep **median** because it is simpler and avoids fitting a model for each incomplete column when these folds show no clear gain. Five folds do not prove equivalence, and some forest fits reached the configured 10-iteration limit without meeting the convergence criterion.
+
+Run `python compare_imputers.py` to reproduce the four runs on the same folds. Their scores are saved in `results/runs.csv` and `results/week10/scoreboard.csv`; all six pairwise corrected tests are in `results/week10/comparison.json`. These are our pipeline's measured results, rather than the supplied prerun scores, and the 1,443-row test set remains unevaluated.
+
+### Predicting new data
+
+```bash
+python main.py
+python predict.py data/compas_new_people.csv predictions.csv
+```
+
+The first command refits the median recipe on all 5,771 development rows and saves the whole fitted pipeline to `models/model.joblib`, with its temporary cache disabled. The second loads that file without training and writes **20 rows**, containing `id`, `probability` and a 0/1 `prediction` at threshold 0.5. Missing values and the unseen charge category `X` are handled, both repeated-person records are kept, and input ID order is preserved. Reloading the saved pipeline preserves its probabilities exactly; all 11 regression tests passed. The model folder and generated `predictions.csv` are ignored by Git; Adult uses its own `models/adult.joblib` path and supports `predict.py --config config_adult.yaml`.
+
 This is the **starting point** for your semester project: a small but *complete* predictive pipeline -- every piece a real project needs (entry point, config, data loading, preprocessing, model, evaluation), just kept as simple as possible for now.
 
 The task: predict two-year recidivism using ProPublica's COMPAS
@@ -122,6 +150,8 @@ go on.
 ```
 .
 ├── main.py                # entry point: run the whole pipeline
+├── predict.py             # predict a new CSV with the saved pipeline
+├── models/                # fitted pipelines (local, ignored by Git)
 ├── config.yaml             # all tunable settings live here
 ├── requirements.txt
 ├── src/
@@ -150,6 +180,7 @@ This table is updated after each practical class, so you can always see what cha
 | 7 | Boosting and evaluation metrics | Added gradient boosting, HistGradientBoosting and Naive Bayes; eight metrics, ROC-AUC selection, out-of-fold probabilities and confusion matrix, plus a persistent scoreboard with a dummy floor and nested tuning results. |
 | 8 | XGBoost and feature selection | Added XGBoost and VoteSelector inside the Pipeline; joint nested tuning of model parameters and vote threshold, temporary caching, kept-feature reporting, and a corrected paired comparison of tuned XGBoost with/without selection. |
 | 9 | Beyond COMPAS — Adult income (Option A) | Separate dataset configuration and outputs, optional COMPAS fairness comparison, row-preserving prediction export, and tuned feature-selection comparison on Adult. |
+| 10 | Missing values and deployment | Configurable numeric imputers with scaling before imputation, paired CV comparisons, saved fitted pipelines and a command-line prediction script. |
 
 ## Environment setup
 

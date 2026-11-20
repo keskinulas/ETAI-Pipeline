@@ -70,8 +70,11 @@ class PreprocessingTests(unittest.TestCase):
                         ('model', build_model({'type': 'dummy', 'params': {'strategy': 'most_frequent'}})),
                     ]).fit(train, yt)
                     imputer = pipe['prep'].named_transformers_['numeric']['impute']
+                    scale = pipe['prep'].named_transformers_['numeric']['scale']
+                    training_numeric = train[prep['numeric_features']]
+                    scaled = scale.transform(training_numeric) if scaler != 'none' else training_numeric.to_numpy()
                     np.testing.assert_allclose(
-                        imputer.statistics_, train[prep['numeric_features']].median().to_numpy()
+                        imputer.statistics_, np.nanmedian(scaled, axis=0), atol=1e-14
                     )
                     before = imputer.statistics_.copy()
                     self.assertEqual(len(pipe.predict(new)), len(incoming))

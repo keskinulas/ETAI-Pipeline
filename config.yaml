@@ -50,8 +50,11 @@ preprocessing:
   categorical_features: ["sex", "age_cat", "c_charge_degree"]
   mnar_indicator_sources: ["priors_count", "c_charge_degree"]
   imputation:
-    numeric_strategy: "median"
+    numeric_strategy: "median"  # median | mean | knn | iterative | random_forest
     categorical_strategy: "most_frequent"
+    n_neighbors: 5       # knn
+    max_iter: 10         # iterative / random_forest
+    n_estimators: 50     # random_forest trees per column
   encoder: "target"  # compact, target-informed encoding with internal cross-fitting
   scaler: "robust"   # median/IQR scaling for counts with extreme values
   random_state: 42
@@ -133,5 +136,6 @@ tuning:
       model__var_smoothing: {type: float, low: 0.000000001, high: 1.0, log: true}
 
 output:
+  model_path: "models/model.joblib"
   scoreboard: "results/runs.csv"
   results_dir: "results"   # each run's full report is saved here as a timestamped .txt file

@@ -8,10 +8,9 @@ from src.data import load_data
 from src.preprocessing import clean_dataset, split_features_target
 
 
-def predict_new_data(pipeline, config):
-    settings = config["prediction"]
-    raw = load_data(settings["path"])
-    id_column = settings["id_column"]
+def predict(raw, pipeline, config):
+    """Predict every input row with fitted steps; never refit or deduplicate."""
+    id_column = config["diagnostics"]["id_column"]
     # Preserve identifiers and order, including repeated IDs/rows. Never deduplicate here.
     identifiers = raw[id_column].copy()
     clean = clean_dataset(raw, config["diagnostics"])
@@ -30,6 +29,13 @@ def predict_new_data(pipeline, config):
     })
     if len(result) != len(raw):
         raise ValueError("Prediction export must preserve every input row")
+    return result
+
+
+def predict_new_data(pipeline, config):
+    settings = config["prediction"]
+    raw = load_data(settings["path"])
+    result = predict(raw, pipeline, config)
     destination = Path(settings["output_path"])
     destination.parent.mkdir(parents=True, exist_ok=True)
     result.to_csv(destination, index=False)

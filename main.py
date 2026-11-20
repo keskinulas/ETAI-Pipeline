@@ -12,9 +12,11 @@ This orchestrates the full (deliberately simple) pipeline:
 """
 from datetime import datetime
 import argparse
+from pathlib import Path
 from tempfile import TemporaryDirectory
 
 import yaml
+import joblib
 from sklearn.model_selection import StratifiedKFold
 
 from src.data import load_data
@@ -132,6 +134,12 @@ def run_pipeline(config, cache_dir):
     # CV evaluates fresh fold models; refit the recipe on all development rows for use.
     # The locked test set is neither scored nor used for model selection here.
     pipe.fit(X_dev, y_dev)
+    model_path = Path(config.get("output", {}).get("model_path", "models/model.joblib"))
+    model_path.parent.mkdir(parents=True, exist_ok=True)
+    pipe.set_params(memory=None)
+    joblib.dump(pipe, model_path)
+    print(f"Fitted pipeline saved to {model_path}")
+    report += f"\nFitted pipeline saved to {model_path}\n"
     selection_setting = "disabled"
     kept = pipe["prep"].get_feature_names_out()
     if "select" in pipe.named_steps:
@@ -159,6 +167,7 @@ def run_pipeline(config, cache_dir):
         "run": run, "data": config["data"]["path"], "model": model_type,
         "feature_selection": selection_setting,
         "tuned": tuning_enabled, "encoder": prep_cfg["encoder"], "scaler": prep_cfg["scaler"],
+        "imputer": prep_cfg.get("imputation", {}).get("numeric_strategy", "median"),
         "params": str(config["model"].get("params")),
         "tuned_params": str(study.best_params) if tuning_enabled else "",
         "metric": selection_metric, "mean": final_scores["validation"].mean(),
@@ -171,7 +180,7 @@ def run_pipeline(config, cache_dir):
     runs = save_scores(config.get("output", {}).get("scoreboard", "results/runs.csv"), row)
     same = runs[(runs["data"] == row["data"]) & (runs["metric"] == selection_metric)]
     board = (same.sort_values("mean", ascending=False)
-             [["run", "model", "tuned", "feature_selection", "encoder", "scaler", "mean", "std", "untuned", "floor"]]
+             [["run", "model", "tuned", "feature_selection", "encoder", "scaler", "imputer", "mean", "std", "untuned", "floor"]]
              .rename(columns={"mean": selection_metric})
              .to_string(index=False, float_format=lambda v: f"{v:.3f}"))
     print(f"\nScoreboard (same data and selection metric; best first)\n{board}")

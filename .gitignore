@@ -1,4 +1,6 @@
 venv/
+models/
+/predictions.csv
 __pycache__/
 *.pyc
 .DS_Store
@@ -21,3 +23,7 @@ results/adult/*
 results/adult/comparison/*
 !results/adult/comparison/scoreboard.csv
 !results/adult/comparison/comparison.json
+!results/week10/
+results/week10/*
+!results/week10/scoreboard.csv
+!results/week10/comparison.json

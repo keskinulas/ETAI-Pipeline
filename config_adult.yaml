@@ -300,6 +300,7 @@ tuning:
         high: 1.0
         log: true
 output:
+  model_path: models/adult.joblib
   results_dir: results/adult
   scoreboard: results/adult/runs.csv
 prediction:

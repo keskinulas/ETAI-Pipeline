@@ -32,6 +32,10 @@ def main():
         if not enabled and "prediction" in candidate:
             candidate["prediction"]["enabled"] = False
         label = "with_selection" if enabled else "without_selection"
+        model_path = Path(config.get("output", {}).get("model_path", "models/model.joblib"))
+        candidate.setdefault("output", {})["model_path"] = str(
+            model_path.with_name(f"{model_path.stem}_{label}{model_path.suffix}")
+        )
         print(f"Starting {label}: {config['tuning']['n_trials']} trials, nested CV", flush=True)
         with TemporaryDirectory(prefix="pipeline_cache_") as cache:
             with (output / f"{label}.log").open("w") as log, redirect_stdout(log):

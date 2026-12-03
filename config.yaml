@@ -59,6 +59,11 @@ preprocessing:
   scaler: "robust"   # median/IQR scaling for counts with extreme values
   random_state: 42
 
+anomaly:
+  method: "none"  # none | isolation_forest | lof
+  n_neighbors: 20 # LOF
+  random_state: 42 # Isolation Forest
+
 feature_selection:
   enabled: true
   min_votes: 2

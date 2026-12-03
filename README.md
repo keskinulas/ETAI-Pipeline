@@ -135,6 +135,45 @@ python predict.py data/compas_new_people.csv predictions.csv
 
 The first command refits the median recipe on all 5,771 development rows and saves the whole fitted pipeline to `models/model.joblib`, with its temporary cache disabled. The second loads that file without training and writes **20 rows**, containing `id`, `probability` and a 0/1 `prediction` at threshold 0.5. Missing values and the unseen charge category `X` are handled, both repeated-person records are kept, and input ID order is preserved. Reloading the saved pipeline preserves its probabilities exactly; all 11 regression tests passed. The model folder and generated `predictions.csv` are ignored by Git; Adult uses its own `models/adult.joblib` path and supports `predict.py --config config_adult.yaml`.
 
+Week 11:
+
+### Outliers
+
+This week, I added `AnomalyScore` after preprocessing and before feature selection. Isolation Forest and LOF fit inside each training fold and append one score. The method is set in `config.yaml` (default `none`) and recorded in the run reports and `results/runs.csv`.
+
+Before the experiment, I expected little ROC-AUC gain because the detectors use existing features. I expected the highest-scoring 5% to reoffend more often.
+
+*XGBoost on the same five stratified development folds, seed 42, tuning off and `min_votes=2`. ROC-AUC is mean ± sample std. The top 5% uses out-of-fold anomaly scores.*
+
+| Anomaly method | CV ROC-AUC | Corrected p vs none | Top 5% reoffended | Rest reoffended |
+|---|---|---|---|---|
+| `none` | 0.7207 ± 0.0127 | — | — | — |
+| Isolation Forest | 0.7133 ± 0.0122 | 0.323 | 58.8% (170/289) | 44.3% |
+| LOF | 0.7164 ± 0.0169 | 0.219 | 57.1% (165/289) | 44.4% |
+
+As expected, the highest-scoring group reoffended more often for both methods. Neither score improved mean ROC-AUC, and the paired tests give limited evidence about the decreases. Both final feature selectors kept age and prior count and dropped the anomaly score. Each saved pipeline produced **20 rows** with `predict.py` on `data/compas_new_people.csv`. All 11 regression tests passed.
+
+Week 12:
+
+### Time-dependent data
+
+This week, I used daily Beijing PM2.5 and weather to predict whether any of the next seven days would exceed 150 µg/m³. Days with fewer than 18 PM2.5 readings were marked missing. Targets with missing future readings were excluded unless an observed day already exceeded the threshold.
+
+*Mean ROC-AUC for logistic regression on five chronological development folds with a seven-day calendar gap, except for the split controls.*
+
+| Experiment | ROC-AUC |
+|---|---|
+| Chronological baseline | 0.5896 |
+| Shuffled folds (leaky) | 0.6587 |
+| No gap (leaky) | 0.5897 |
+| Forward fill | 0.5881 |
+| Expanding median | 0.5900 |
+| Interpolation (leaky) | 0.5990 |
+| Past-only seven-day mean | 0.5979 |
+| Centred seven-day mean (leaky) | 0.7418 |
+
+The centred window gave the largest apparent gain because it can see future pollution. The past-only window improved mean CV ROC-AUC by **0.0083**. On the separate December 2013–November 2014 period, pooled ROC-AUC was **0.7884** with one fit and **0.8101** with monthly retraining. Run `python compare_time_dependent.py` to reproduce the experiment.
+
 This is the **starting point** for your semester project: a small but *complete* predictive pipeline -- every piece a real project needs (entry point, config, data loading, preprocessing, model, evaluation), just kept as simple as possible for now.
 
 The task: predict two-year recidivism using ProPublica's COMPAS
@@ -181,6 +220,8 @@ This table is updated after each practical class, so you can always see what cha
 | 8 | XGBoost and feature selection | Added XGBoost and VoteSelector inside the Pipeline; joint nested tuning of model parameters and vote threshold, temporary caching, kept-feature reporting, and a corrected paired comparison of tuned XGBoost with/without selection. |
 | 9 | Beyond COMPAS — Adult income (Option A) | Separate dataset configuration and outputs, optional COMPAS fairness comparison, row-preserving prediction export, and tuned feature-selection comparison on Adult. |
 | 10 | Missing values and deployment | Configurable numeric imputers with scaling before imputation, paired CV comparisons, saved fitted pipelines and a command-line prediction script. |
+| 11 | Outliers | Added fold-fitted Isolation Forest and LOF scores, anomaly-method reporting, and a paired COMPAS comparison. |
+| 12 | Time-dependent data | Added a Beijing PM2.5 experiment with chronological folds, a seven-day gap, past-only features, and monthly walk-forward evaluation. |
 
 ## Environment setup
 

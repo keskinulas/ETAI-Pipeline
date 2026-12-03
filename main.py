@@ -66,7 +66,10 @@ def run_pipeline(config, cache_dir):
     )
 
     selection_cfg = config.get("feature_selection", {})
-    pipe = build_pipeline(prep_cfg, config["model"], selection_cfg, memory=cache_dir)
+    anomaly_cfg = config.get("anomaly")
+    anomaly_method = (anomaly_cfg or {}).get("method", "none")
+    pipe = build_pipeline(prep_cfg, config["model"], selection_cfg,
+                          memory=cache_dir, anomaly_config=anomaly_cfg)
     cv_cfg = config["cv"]
     cv = StratifiedKFold(
         n_splits=cv_cfg["n_splits"],
@@ -142,9 +145,11 @@ def run_pipeline(config, cache_dir):
     report += f"\nFitted pipeline saved to {model_path}\n"
     selection_setting = "disabled"
     kept = pipe["prep"].get_feature_names_out()
+    if "anomaly" in pipe.named_steps:
+        kept = pipe["anomaly"].get_feature_names_out(kept)
     if "select" in pipe.named_steps:
         selector = pipe["select"]
-        kept = pipe["prep"].get_feature_names_out()[selector.get_support()]
+        kept = kept[selector.get_support()]
         selection_setting = f"vote(min_votes={selector.min_votes})"
         features_text = f"Features kept: {len(kept)}/{selector.n_features_in_}: " + ", ".join(kept)
         print(features_text)
@@ -165,7 +170,7 @@ def run_pipeline(config, cache_dir):
     results_dir = config.get("output", {}).get("results_dir", "results")
     row = {
         "run": run, "data": config["data"]["path"], "model": model_type,
-        "feature_selection": selection_setting,
+        "feature_selection": selection_setting, "anomaly": anomaly_method,
         "tuned": tuning_enabled, "encoder": prep_cfg["encoder"], "scaler": prep_cfg["scaler"],
         "imputer": prep_cfg.get("imputation", {}).get("numeric_strategy", "median"),
         "params": str(config["model"].get("params")),
@@ -180,7 +185,7 @@ def run_pipeline(config, cache_dir):
     runs = save_scores(config.get("output", {}).get("scoreboard", "results/runs.csv"), row)
     same = runs[(runs["data"] == row["data"]) & (runs["metric"] == selection_metric)]
     board = (same.sort_values("mean", ascending=False)
-             [["run", "model", "tuned", "feature_selection", "encoder", "scaler", "imputer", "mean", "std", "untuned", "floor"]]
+             [["run", "model", "tuned", "feature_selection", "anomaly", "encoder", "scaler", "imputer", "mean", "std", "untuned", "floor"]]
              .rename(columns={"mean": selection_metric})
              .to_string(index=False, float_format=lambda v: f"{v:.3f}"))
     print(f"\nScoreboard (same data and selection metric; best first)\n{board}")

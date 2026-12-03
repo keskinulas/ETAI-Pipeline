@@ -14,6 +14,8 @@ def save_scores(path: str, row: dict) -> pd.DataFrame:
     runs = pd.concat([runs, pd.DataFrame([row])], ignore_index=True)
     if "feature_selection" in runs:
         runs["feature_selection"] = runs["feature_selection"].fillna("disabled")
+    if "anomaly" in runs:
+        runs["anomaly"] = runs["anomaly"].fillna("none")
     os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
     runs.to_csv(path, index=False)
     return runs
@@ -32,6 +34,7 @@ def save_run(results_dir: str, run: str, config: dict, report_text: str) -> str:
     header = (
         f"Run: {run}\n"
         f"Feature selection: {config.get('feature_selection', {'enabled': False})}\n"
+        f"Anomaly method: {(config.get('anomaly') or {}).get('method', 'none')}\n"
         f"Numeric imputer: {config['preprocessing'].get('imputation', {}).get('numeric_strategy', 'median')}\n"
         "Configuration:\n"
         f"{yaml.safe_dump(config, sort_keys=False)}\n"

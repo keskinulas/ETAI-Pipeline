@@ -15,7 +15,7 @@ from sklearn.tree import DecisionTreeClassifier
 from sklearn.pipeline import Pipeline
 from xgboost import XGBClassifier
 
-from src.preprocessing import build_preprocessor
+from src.preprocessing import AnomalyScore, build_preprocessor
 
 
 def oblique_random_forest(n_estimators: int = 100, n_components: int = 10, density="auto",
@@ -100,15 +100,24 @@ class VoteSelector(SelectorMixin, BaseEstimator):
 
 
 def build_pipeline(preprocessing_config: dict, model_config: dict,
-                   selection_config: dict = None, memory=None) -> Pipeline:
+                   selection_config: dict = None, memory=None,
+                   anomaly_config: dict = None) -> Pipeline:
     """
-    The estimator that is cross-validated, tuned and refit: preprocessing and model as one
-    Pipeline, so every learned step is re-fit on the training part of each fold. Step names
-    address hyperparameters from outside (`model__max_depth`, `prep__numeric__impute__strategy`).
-    Selection is learned inside each fold. memory caches preprocessing and selection
-    for repeated fits on the same training rows and settings during tuning.
+    Build the pipeline used for cross-validation, tuning, and the final refit.
+    Each fold fits preprocessing, optional anomaly scoring, optional feature
+    selection, and the model on its training rows. Use step names for parameters
+    such as `model__max_depth` and `anomaly__n_neighbors`. The cache reuses
+    intermediate steps fitted on the same rows with the same settings.
     """
     steps = [("prep", build_preprocessor(preprocessing_config))]
+    anomaly_config = anomaly_config or {}
+    method = anomaly_config.get("method", "none")
+    if method != "none":
+        steps.append(("anomaly", AnomalyScore(
+            method=method,
+            n_neighbors=anomaly_config.get("n_neighbors", 20),
+            random_state=anomaly_config.get("random_state"),
+        )))
     if selection_config and selection_config.get("enabled", False):
         steps.append(("select", VoteSelector(
             min_votes=selection_config.get("min_votes", 2),

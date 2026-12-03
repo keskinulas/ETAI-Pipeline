@@ -1,17 +1,63 @@
 """Row-preserving cleaning and train-only fitted preprocessing recipes."""
 import numpy as np
 import pandas as pd
+from scipy.sparse import hstack, issparse
+from sklearn.base import BaseEstimator, TransformerMixin
 from category_encoders import CountEncoder
 from sklearn.compose import ColumnTransformer
 from sklearn.experimental import enable_iterative_imputer  # noqa: F401
 from sklearn.impute import SimpleImputer, KNNImputer, IterativeImputer
-from sklearn.ensemble import RandomForestRegressor
+from sklearn.ensemble import IsolationForest, RandomForestRegressor
 from sklearn.model_selection import train_test_split
+from sklearn.neighbors import LocalOutlierFactor
 from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import (
     OneHotEncoder, OrdinalEncoder, TargetEncoder,
     StandardScaler, MinMaxScaler, RobustScaler,
 )
+from sklearn.utils.validation import check_is_fitted
+
+
+class AnomalyScore(TransformerMixin, BaseEstimator):
+    """Append a score whose higher values indicate more unusual rows."""
+
+    def __init__(self, method="isolation_forest", n_neighbors=20, random_state=None):
+        self.method = method
+        self.n_neighbors = n_neighbors
+        self.random_state = random_state
+
+    def fit(self, X, y=None):
+        if self.method == "isolation_forest":
+            detector = IsolationForest(random_state=self.random_state)
+        elif self.method == "lof":
+            detector = LocalOutlierFactor(n_neighbors=self.n_neighbors, novelty=True)
+        else:
+            raise ValueError(f"Unknown anomaly method: {self.method}. Options: isolation_forest, lof")
+        self.detector_ = detector.fit(X)
+        self.n_features_in_ = detector.n_features_in_
+        return self
+
+    def fit_transform(self, X, y=None):
+        self.fit(X, y)
+        if self.method == "lof":
+            return self._append_score(X, -self.detector_.negative_outlier_factor_)
+        return self.transform(X)
+
+    def transform(self, X):
+        check_is_fitted(self, "detector_")
+        return self._append_score(X, -self.detector_.score_samples(X))
+
+    def get_feature_names_out(self, input_features=None):
+        check_is_fitted(self, "detector_")
+        if input_features is None:
+            input_features = [f"x{i}" for i in range(self.n_features_in_)]
+        return np.append(np.asarray(input_features, dtype=object), "anomaly_score")
+
+    @staticmethod
+    def _append_score(X, scores):
+        if issparse(X):
+            return hstack([X, scores[:, np.newaxis]], format="csr")
+        return np.column_stack([X, scores])
 
 
 def flag_invalid_values(df: pd.DataFrame, rules: dict) -> pd.DataFrame:
